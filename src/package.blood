@@ -1,0 +1,15 @@
+/// VaultBase native desktop workspace: notes, linked graph, simple bases/tables, and AI operation.
+Package {
+    name: "vaultbase"
+    src: "."
+    entry: "vaultbase.main"
+    ffi: Ffi { symbols: ["blood_ui_*"] }
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "http", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    batches: [
+        Batch { name: "vaultbase", marks: [.Leaf], include: ["apps/vaultbase/*.blood"] }
+    ]
+}

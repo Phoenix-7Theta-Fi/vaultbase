@@ -1,0 +1,1425 @@
+namespace vaultbase
+
+priv const VIEW_NOTES: u64 = 0u64
+priv const VIEW_TABLES: u64 = 1u64
+priv const VIEW_GRAPH: u64 = 2u64
+priv const VIEW_ASSISTANT: u64 = 3u64
+
+@derive(std.Json)
+priv struct Note {
+    id: str
+    title: str
+    lines: Vec<str>
+}
+
+@derive(std.Json)
+priv struct TableRow {
+    cells: Vec<str>
+}
+
+@derive(std.Json)
+priv struct BaseTable {
+    id: str
+    name: str
+    columns: Vec<str>
+    rows: Vec<TableRow>
+    note_link: str
+}
+
+@derive(std.Json)
+priv struct Base {
+    id: str
+    name: str
+    tables: Vec<BaseTable>
+}
+
+@derive(std.Json)
+priv struct VaultData {
+    notes: Vec<Note>
+    bases: Vec<Base>
+}
+
+
+@derive(std.Json)
+priv struct VaultConfig {
+    gemini_key: str = ""
+    nous_key: str = ""
+}
+
+@derive(std.Json)
+priv struct SolarReqMessage {
+    role: str
+    content: str
+}
+
+@derive(std.Json)
+priv struct SolarRequest {
+    model: str
+    messages: Vec<SolarReqMessage>
+    max_tokens: u64
+    tags: Vec<str>
+}
+
+@derive(std.Json)
+priv struct SolarChoiceMessage {
+    content: str
+}
+
+@derive(std.Json)
+priv struct SolarChoice {
+    message: SolarChoiceMessage
+}
+
+@derive(std.Json)
+priv struct SolarResponse {
+    choices: Vec<SolarChoice>
+}
+
+@derive(std.Json)
+priv struct SolarAction {
+    action: str = ""
+    title: str = ""
+    name: str = ""
+    base: str = ""
+    table: str = ""
+    note: str = ""
+    from_note: str = ""
+    to_note: str = ""
+    view: str = ""
+    text: str = ""
+    reply: str = ""
+    new_name: str = ""
+    row: u64 = 0u64
+    column: u64 = 0u64
+}
+
+priv struct State {
+    data: VaultData
+    path: str
+    view: u64 = VIEW_NOTES
+    selected_note: u64 = 0u64
+    selected_base: u64 = 0u64
+    selected_table: u64 = 0u64
+    next_id: u64 = 100u64
+    new_note_title: str = ""
+    new_base_name: str = ""
+    new_table_name: str = ""
+    new_column_name: str = ""
+    assistant_input: str = ""
+    gemini_key_input: str = ""
+    nous_key_input: str = ""
+    assistant_log: Vec<str> = []
+    status: str = "Ready"
+}
+
+priv enum Msg {
+    SetView { view: u64 }
+    SelectNote { index: u64 }
+    SelectBase { index: u64 }
+    SelectTable { index: u64 }
+    NewNoteTitle { value: str }
+    NewBaseName { value: str }
+    NewTableName { value: str }
+    NewColumnName { value: str }
+    AssistantInput { value: str }
+    GeminiKeyInput { value: str }
+    NousKeyInput { value: str }
+    SaveKeys
+    AddNote
+    DeleteNote
+    EditNoteTitle { value: str }
+    EditNoteLine { line: u64, value: str }
+    AddNoteLine
+    RemoveNoteLine { line: u64 }
+    AddBase
+    DeleteBase
+    AddTable
+    DeleteTable
+    EditTableName { value: str }
+    EditTableNoteLink { value: str }
+    AddColumn
+    RemoveColumn { column: u64 }
+    AddRow
+    RemoveRow { row: u64 }
+    EditCell { row: u64, column: u64, value: str }
+    AskAssistant
+    AskGemini
+    VoiceAssistant
+    Save
+    Quit
+}
+
+priv fn seed_data() -> VaultData {
+    VaultData {
+        notes: [
+            Note { id: "n1", title: "Welcome", lines: [
+                "VaultBase combines notes, tables and links.",
+                "Write links like [[Ideas]] and open Graph view.",
+            ] },
+            Note { id: "n2", title: "Ideas", lines: [
+                "A note can mention [[Welcome]].",
+                "Tables can also point back to this note.",
+            ] },
+        ]
+        bases: [
+            Base { id: "b1", name: "Projects", tables: [
+                BaseTable {
+                    id: "t1"
+                    name: "Tasks"
+                    columns: ["Name", "Status", "Note"]
+                    rows: [
+                        TableRow { cells: ["Design graph view", "Done", "[[Welcome]]"] },
+                        TableRow { cells: ["Connect voice assistant", "Doing", "[[Ideas]]"] },
+                    ]
+                    note_link: "Ideas"
+                },
+            ] },
+        ]
+    }
+}
+
+priv fn load_data(path: str) -> VaultData needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? ""
+    if text.is_empty() { return seed_data() }
+    std.json.decode<VaultData>(text) ?? seed_data()
+}
+
+priv fn save_data(data: VaultData, path: str) -> bool needs { std.sys.Fs } {
+    let text = std.json.encode_pretty(data.clone())
+    try {
+        std.sys.write_text(path, text)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+priv fn load_config(path: str) -> VaultConfig needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? ""
+    if text.is_empty() { return VaultConfig {} }
+    std.json.decode<VaultConfig>(text) ?? VaultConfig {}
+}
+
+priv fn save_config(config: VaultConfig, path: str) -> bool needs { std.os.Libc } {
+    let text = std.json.encode_pretty(config.clone())
+    try {
+        std.os.save_atomic(path, std.bytes.of_str(text))?
+        true
+    } catch {
+        std.os.Errno { .. } => false,
+    }
+}
+
+priv fn config_path(home: str) -> str {
+    "${home}/.vaultbase-config.json"
+}
+
+priv fn join_lines(lines: Vec<str>) -> str {
+    let out: str = ""
+    for i in 0..lines.len() {
+        if i > 0u64 { out.push("\n") }
+        out.push(lines[i])
+    }
+    out
+}
+
+priv fn extract_links(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let pos: u64 = 0u64
+    while pos < text.len() {
+        let start = try { text.find_from("[[", pos)? } catch { NotFound {} => break }
+        let inner = start + 2u64
+        if inner >= text.len() { break }
+        let close = try { text.find_from("]]", inner)? } catch { NotFound {} => break }
+        if close > inner {
+            let name = text[inner..close].trim()
+            if !name.is_empty() && !out.contains(name) { out.push(name.clone()) }
+        }
+        pos = close + 2u64
+    }
+    out
+}
+
+priv fn note_index(data: VaultData, title: str) -> Option<u64> {
+    for i in 0..data.notes.len() {
+        if data.notes[i].title == title { return .Some(i) }
+    }
+    .None
+}
+
+priv fn flatten_table_count(data: VaultData) -> u64 {
+    let n: u64 = 0u64
+    for base in data.bases { n += base.tables.len() }
+    n
+}
+
+priv fn graph_node_count(data: VaultData) -> u64 {
+    data.notes.len() + flatten_table_count(data)
+}
+
+priv fn table_global_index(data: VaultData, base_index: u64, table_index: u64) -> u64 {
+    let at: u64 = data.notes.len()
+    for b in 0..base_index {
+        if b < data.bases.len() { at += data.bases[b].tables.len() }
+    }
+    at + table_index
+}
+
+priv fn point_for(index: u64, count: u64, w: f32, h: f32) -> ui.canvas.Pt {
+    if count == 0u64 { return ui.canvas.Pt.new(w * 0.5, h * 0.5) }
+    let cx = w * 0.5
+    let cy = h * 0.48
+    let rx = std.num.max(90.0f32, w * 0.38)
+    let ry = std.num.max(70.0f32, h * 0.34)
+    let angle = index.to_f32() * 6.2831853 / count.to_f32() - 1.5707963
+    ui.canvas.Pt.new(cx + std.f32.cos(angle) * rx, cy + std.f32.sin(angle) * ry)
+}
+
+priv fn draw_edge(mut c: ui.canvas.Ctx, a: ui.canvas.Pt, b: ui.canvas.Pt) {
+    c.line(a, b, ui.canvas.StrokeStyle {
+        width: 1.8
+        ink: ui.Color.srgb(96u8, 125u8, 180u8, 0.72)
+        caps: ui.CAP_ROUND
+    })
+}
+
+priv fn draw_node(mut c: ui.canvas.Ctx, p: ui.canvas.Pt, table: bool) {
+    let ink = if table { ui.Color.srgb(168u8, 108u8, 250u8, 1.0) } else { ui.Color.srgb(76u8, 184u8, 255u8, 1.0) }
+    c.arc(p, 18.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 5.0, ink, caps: ui.CAP_ROUND })
+    c.arc(p, 9.0, 0.0, 6.2831853, ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.srgb(235u8, 240u8, 255u8, 0.9), caps: ui.CAP_ROUND })
+}
+
+priv fn paint_note_links(data: VaultData, mut c: ui.canvas.Ctx, count: u64, w: f32, h: f32) {
+    for i in 0..data.notes.len() {
+        let body = join_lines(data.notes[i].lines)
+        let links = extract_links(body)
+        let from = point_for(i, count, w, h)
+        for link in links {
+            if note_index(data, link) is .Some(target) {
+                draw_edge(mut c, from, point_for(target, count, w, h))
+            }
+        }
+    }
+}
+
+priv fn paint_table_links(data: VaultData, mut c: ui.canvas.Ctx, count: u64, w: f32, h: f32) {
+    for b in 0..data.bases.len() {
+        for t in 0..data.bases[b].tables.len() {
+            let table = data.bases[b].tables[t]
+            let gi = table_global_index(data, b, t)
+            let from = point_for(gi, count, w, h)
+            if note_index(data, table.note_link) is .Some(target) {
+                draw_edge(mut c, from, point_for(target, count, w, h))
+            }
+            for row in table.rows {
+                for cell in row.cells {
+                    for link in extract_links(cell) {
+                        if note_index(data, link) is .Some(target) {
+                            draw_edge(mut c, from, point_for(target, count, w, h))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn paint_graph(data: VaultData, mut c: ui.canvas.Ctx, w: f32, h: f32) {
+    let count = graph_node_count(data)
+    paint_note_links(data, mut c, count, w, h)
+    paint_table_links(data, mut c, count, w, h)
+    for i in 0..count { draw_node(mut c, point_for(i, count, w, h), i >= data.notes.len()) }
+}
+
+priv fn clamp_indices(mut s: State) {
+    if s.data.notes.len() == 0u64 { s.selected_note = 0u64 }
+    else if s.selected_note >= s.data.notes.len() { s.selected_note = s.data.notes.len() - 1u64 }
+    if s.data.bases.len() == 0u64 { s.selected_base = 0u64; s.selected_table = 0u64 }
+    else {
+        if s.selected_base >= s.data.bases.len() { s.selected_base = s.data.bases.len() - 1u64 }
+        let tables = s.data.bases[s.selected_base].tables.len()
+        if tables == 0u64 { s.selected_table = 0u64 }
+        else if s.selected_table >= tables { s.selected_table = tables - 1u64 }
+    }
+}
+
+priv fn persist(mut s: State, ok: str) needs { std.sys.Fs } {
+    clamp_indices(mut s)
+    if save_data(s.data, s.path) { s.status = ok.clone() }
+    else { s.status = "Could not save workspace" }
+}
+
+priv fn make_id(mut s: State, prefix: str) -> str {
+    let out = "${prefix}${s.next_id}"
+    s.next_id += 1u64
+    out
+}
+
+priv fn selected_note_title(s: State) -> str {
+    if s.data.notes.len() == 0u64 { return "" }
+    s.data.notes[s.selected_note].title.clone()
+}
+
+
+priv fn workspace_context(data: VaultData) -> str {
+    let out: str = "Workspace notes:\n"
+    for note in data.notes { out.push("- ${note.title}\n") }
+    out.push("Bases and tables:\n")
+    for base in data.bases {
+        out.push("- base ${base.name}\n")
+        for table in base.tables { out.push("  - table ${table.name}, linked note: ${table.note_link}\n") }
+    }
+    out
+}
+
+priv fn solar_complete(prompt: str, key: str) -> Option<str> needs { http.Client } {
+    if key.is_empty() { return .None }
+    let request = SolarRequest {
+        model: "upstage/solar-mini-4-5:free"
+        messages: [SolarReqMessage { role: "user", content: prompt.clone() }]
+        max_tokens: 700u64
+        tags: ["user=vaultbase"]
+    }
+    let req = try {
+        http.ClientRequest.post("https://inference-api.nousresearch.com/v1/chat/completions").with_bearer(key)?
+    } catch {
+        http.InvalidHeader.EmptyName | http.InvalidHeader.BadNameByte { .. } | http.InvalidHeader.BadValueByte { .. } | http.InvalidHeader.EmptyBearerToken => return .None,
+    }
+    let resp = try {
+        http.Client.execute(req.with_json(request))?.filter_status_ok()?
+    } catch {
+        http.ClientError.Request { .. } | http.ClientError.Response { .. } => return .None,
+    }
+    let parsed = try {
+        resp.json<SolarResponse>()?
+    } catch {
+        http.ClientError.Request { .. } | http.ClientError.Response { .. } => return .None,
+    }
+    if parsed.choices.len() == 0u64 { return .None }
+    .Some(parsed.choices[0].message.content.clone())
+}
+
+priv fn json_fragment(text: str) -> str {
+    let start = try { text.find("{")? } catch { NotFound {} => return text.clone() }
+    let bytes: [u8] = text
+    let end: u64 = bytes.len
+    while end > start && bytes[end - 1u64] != '}' { end -= 1u64 }
+    if end > start { text[start..end].clone() } else { text.clone() }
+}
+
+priv fn decode_solar_action(raw: str) -> Option<SolarAction> {
+    let fragment = json_fragment(raw)
+    try {
+        .Some(std.json.decode<SolarAction>(fragment)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+}
+
+priv fn ensure_note(mut s: State, title: str) -> u64 {
+    if note_index(s.data, title) is .Some(i) { return i }
+    let id = make_id(mut s, "n")
+    s.data.notes.push(Note { id, title: title.clone(), lines: [""] })
+    s.data.notes.len() - 1u64
+}
+
+priv fn base_index(data: VaultData, name: str) -> Option<u64> {
+    for i in 0..data.bases.len() {
+        if data.bases[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+priv fn table_index(base: Base, name: str) -> Option<u64> {
+    for i in 0..base.tables.len() {
+        if base.tables[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+priv fn choose_table(mut s: State, base_name: str, table_name: str) -> bool {
+    if s.data.bases.len() == 0u64 { return false }
+    if !base_name.is_empty() {
+        if base_index(s.data, base_name) is .Some(i) { s.selected_base = i }
+        else { return false }
+    }
+    if s.data.bases[s.selected_base].tables.len() == 0u64 { return false }
+    if !table_name.is_empty() {
+        if table_index(s.data.bases[s.selected_base], table_name) is .Some(i) { s.selected_table = i }
+        else { return false }
+    }
+    true
+}
+
+priv fn assistant_add_column(mut s: State, name: str) -> str {
+    let column = name.trim()
+    if column.is_empty() { return "Solar did not name the column." }
+    if s.data.bases[s.selected_base].tables[s.selected_table].columns.contains(column) { return "Column ${column} already exists." }
+    s.data.bases[s.selected_base].tables[s.selected_table].columns.push(column.clone())
+    let rows = s.data.bases[s.selected_base].tables[s.selected_table].rows.len()
+    for row in 0..rows { s.data.bases[s.selected_base].tables[s.selected_table].rows[row].cells.push("") }
+    "Added column ${column}."
+}
+
+priv fn assistant_add_row(mut s: State) -> str {
+    let cells: Vec<str> = []
+    let cols = s.data.bases[s.selected_base].tables[s.selected_table].columns.len()
+    for _c in 0..cols { cells.push("") }
+    s.data.bases[s.selected_base].tables[s.selected_table].rows.push(TableRow { cells: move cells })
+    "Added row ${s.data.bases[s.selected_base].tables[s.selected_table].rows.len()}."
+}
+
+priv fn apply_solar_action(mut s: State, a: SolarAction) -> str needs { std.sys.Fs } {
+    if a.action == "create_note" {
+        let title = if a.title.is_empty() { a.name.trim() } else { a.title.trim() }
+        if title.is_empty() { return "Solar did not name the note." }
+        let i = ensure_note(mut s, title)
+        s.selected_note = i
+        persist(mut s, "Assistant created a note")
+        return "Created note ${title}"
+    }
+    if a.action == "open_view" {
+        if a.view == "notes" { s.view = VIEW_NOTES }
+        else if a.view == "tables" { s.view = VIEW_TABLES }
+        else if a.view == "graph" { s.view = VIEW_GRAPH }
+        else { s.view = VIEW_ASSISTANT }
+        return "Opened ${a.view}."
+    }
+    if a.action == "create_base" {
+        let name = if a.name.is_empty() { a.title.trim() } else { a.name.trim() }
+        if name.is_empty() { return "Solar did not name the base." }
+        let id = make_id(mut s, "b")
+        s.data.bases.push(Base { id, name: name.clone(), tables: [] })
+        s.selected_base = s.data.bases.len() - 1u64
+        persist(mut s, "Assistant created a base")
+        return "Created base ${name}"
+    }
+    if a.action == "create_table" {
+        let name = if a.name.is_empty() { a.title.trim() } else { a.name.trim() }
+        if name.is_empty() { return "Solar did not name the table." }
+        if s.data.bases.len() == 0u64 {
+            let id = make_id(mut s, "b")
+            s.data.bases.push(Base { id, name: "Workspace", tables: [] })
+            s.selected_base = 0u64
+        }
+        if !a.base.is_empty() {
+            for i in 0..s.data.bases.len() {
+                if s.data.bases[i].name == a.base { s.selected_base = i }
+            }
+        }
+        let id = make_id(mut s, "t")
+        s.data.bases[s.selected_base].tables.push(BaseTable { id, name: name.clone(), columns: ["Name"], rows: [], note_link: a.note.clone() })
+        s.selected_table = s.data.bases[s.selected_base].tables.len() - 1u64
+        persist(mut s, "Assistant created a table")
+        return "Created table ${name}"
+    }
+    if a.action == "append_note_line" {
+        let title = a.note.trim()
+        if title.is_empty() || a.text.is_empty() { return "Solar did not give both note and text." }
+        let i = ensure_note(mut s, title)
+        s.data.notes[i].lines.push(a.text.clone())
+        s.selected_note = i
+        persist(mut s, "Assistant wrote to a note")
+        return "Added a line to ${title}"
+    }
+    if a.action == "link_notes" {
+        let from_title = a.from_note.trim()
+        let to_title = a.to_note.trim()
+        if from_title.is_empty() || to_title.is_empty() { return "Solar did not give both notes to link." }
+        let from_i = ensure_note(mut s, from_title)
+        let _ = ensure_note(mut s, to_title)
+        s.data.notes[from_i].lines.push("Linked: [[${to_title}]]")
+        persist(mut s, "Assistant linked notes")
+        return "Linked ${from_title} to ${to_title}"
+    }
+    if a.action == "rename_note" {
+        let title = a.note.trim()
+        let renamed = if a.new_name.is_empty() { a.name.trim() } else { a.new_name.trim() }
+        if title.is_empty() || renamed.is_empty() { return "Solar did not give both the note and its new name." }
+        if note_index(s.data, title) is .Some(i) {
+            s.data.notes[i].title = renamed.clone()
+            s.selected_note = i
+            persist(mut s, "Assistant renamed a note")
+            return "Renamed ${title} to ${renamed}."
+        }
+        return "Note ${title} does not exist."
+    }
+    if a.action == "add_column" {
+        if !choose_table(mut s, a.base, a.table) { return "Solar could not find that base or table." }
+        let result = assistant_add_column(mut s, a.name)
+        persist(mut s, "Assistant added a column")
+        s.view = VIEW_TABLES
+        return result
+    }
+    if a.action == "add_row" {
+        if !choose_table(mut s, a.base, a.table) { return "Solar could not find that base or table." }
+        let result = assistant_add_row(mut s)
+        persist(mut s, "Assistant added a row")
+        s.view = VIEW_TABLES
+        return result
+    }
+    if a.action == "set_cell" {
+        if !choose_table(mut s, a.base, a.table) { return "Solar could not find that base or table." }
+        let row_i = if a.row == 0u64 { 0u64 } else { a.row - 1u64 }
+        let col_i = if a.column == 0u64 { 0u64 } else { a.column - 1u64 }
+        if row_i >= s.data.bases[s.selected_base].tables[s.selected_table].rows.len() { return "That row does not exist yet." }
+        if col_i >= s.data.bases[s.selected_base].tables[s.selected_table].columns.len() { return "That column does not exist yet." }
+        s.data.bases[s.selected_base].tables[s.selected_table].rows[row_i].cells[col_i] = a.text.clone()
+        persist(mut s, "Assistant edited a cell")
+        s.view = VIEW_TABLES
+        return "Set row ${a.row}, column ${a.column}."
+    }
+    if a.action == "set_table_link" {
+        if !choose_table(mut s, a.base, a.table) { return "Solar could not find that base or table." }
+        let note = a.note.trim()
+        if note.is_empty() { return "Solar did not name the linked note." }
+        let _ = ensure_note(mut s, note)
+        s.data.bases[s.selected_base].tables[s.selected_table].note_link = note.clone()
+        persist(mut s, "Assistant linked a table")
+        s.view = VIEW_TABLES
+        return "Linked the table to ${note}."
+    }
+    if !a.reply.is_empty() { return a.reply.clone() }
+    "Solar produced no actionable workspace command."
+}
+
+priv fn execute_solar_command(mut s: State, command: str) -> str needs { std.sys.Fs, http.Client, std.sys.Env } {
+    let prompt = "You are Solar, the workspace action planner inside a native Linux notes+tables app. Gemini Live handles friendly speech; you decide the exact workspace operation. Return ONLY one compact JSON object, no markdown.\n\nAllowed actions:\n{\"action\":\"create_note\",\"title\":\"...\"}\n{\"action\":\"open_view\",\"view\":\"notes|tables|graph|assistant\"}\n{\"action\":\"create_base\",\"name\":\"...\"}\n{\"action\":\"create_table\",\"base\":\"...\",\"name\":\"...\",\"note\":\"optional linked note\"}\n{\"action\":\"append_note_line\",\"note\":\"...\",\"text\":\"...\"}\n{\"action\":\"link_notes\",\"from_note\":\"...\",\"to_note\":\"...\"}\n{\"action\":\"rename_note\",\"note\":\"...\",\"new_name\":\"...\"}\n{\"action\":\"add_column\",\"base\":\"...\",\"table\":\"...\",\"name\":\"...\"}\n{\"action\":\"add_row\",\"base\":\"...\",\"table\":\"...\"}\n{\"action\":\"set_cell\",\"base\":\"...\",\"table\":\"...\",\"row\":1,\"column\":1,\"text\":\"...\"}\n{\"action\":\"set_table_link\",\"base\":\"...\",\"table\":\"...\",\"note\":\"...\"}\n{\"action\":\"chat\",\"reply\":\"short answer when no workspace mutation is needed\"}\n\nCurrent workspace:\n${workspace_context(s.data)}\nUser request: ${command}\n\nChoose the minimal correct action. For requests to write, create, link, open, or organize, never answer with chat only."
+    let key = if s.nous_key_input.trim().is_empty() { std.sys.Env.var("NOUS_API_KEY") ?? "" } else { s.nous_key_input.trim() }
+    if solar_complete(prompt, key) is .Some(raw) {
+        if decode_solar_action(raw) is .Some(action) {
+            return apply_solar_action(mut s, action)
+        }
+        return "Solar replied, but not in the expected action format."
+    }
+    "NOUS_API_KEY is missing or Solar is unreachable; falling back to local commands."
+}
+
+priv fn execute_simple_command(mut s: State, command: str) -> str needs { std.sys.Fs } {
+    let lower = command.trim()
+    if lower.starts_with("create note ") {
+        let title = lower[12u64..].trim()
+        if title.is_empty() { return "Tell me the note title." }
+        let id = make_id(mut s, "n")
+        s.data.notes.push(Note { id, title: title.clone(), lines: [""] })
+        s.selected_note = s.data.notes.len() - 1u64
+        persist(mut s, "Assistant created a note")
+        return "Created note ${title}"
+    }
+    if lower.starts_with("create base ") {
+        let name = lower[12u64..].trim()
+        if name.is_empty() { return "Tell me the base name." }
+        let id = make_id(mut s, "b")
+        s.data.bases.push(Base { id, name: name.clone(), tables: [] })
+        s.selected_base = s.data.bases.len() - 1u64
+        persist(mut s, "Assistant created a base")
+        return "Created base ${name}"
+    }
+    if lower == "show graph" || lower == "open graph" {
+        s.view = VIEW_GRAPH
+        return "Opened the graph."
+    }
+    if lower == "show tables" || lower == "open tables" {
+        s.view = VIEW_TABLES
+        return "Opened tables."
+    }
+    if lower == "show notes" || lower == "open notes" {
+        s.view = VIEW_NOTES
+        return "Opened notes."
+    }
+    "I understand simple commands like: create note Ideas, create base Projects, open graph. The Solar and Gemini voice bridge uses this same action layer."
+}
+
+priv fn jv_str(s: str) -> std.json.Value {
+    .Str { value: s.clone() }
+}
+
+priv fn jv_bool(x: bool) -> std.json.Value {
+    .Bool { value: x }
+}
+
+priv fn jv_list(move items: buf<std.json.Value>) -> std.json.Value {
+    .List { items: move items }
+}
+
+priv fn json_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    try {
+        .Some(v.get(key)?)
+    } catch {
+        NotFound {} => .None,
+    }
+}
+
+priv fn json_string(v: std.json.Value) -> str {
+    match v {
+        .Str { value } => value.clone(),
+        .Null | .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => "",
+    }
+}
+
+priv fn json_field_string(v: std.json.Value, key: str) -> str {
+    if json_get(v, key) is .Some(x) { json_string(x) } else { "" }
+}
+
+priv fn json_has_field(v: std.json.Value, key: str) -> bool {
+    json_get(v, key) is .Some(_)
+}
+
+priv fn json_list_items(v: std.json.Value) -> Vec<std.json.Value> {
+    match v {
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(items.get(i).clone()) }
+            out
+        }
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => [],
+    }
+}
+
+priv fn gemini_setup_text(context: str) -> str {
+    let request_schema = std.json.object()
+    request_schema.push("type", jv_str("STRING"))
+    request_schema.push("description", jv_str("The exact workspace operation requested by the user."))
+    let properties = std.json.object()
+    properties.push("request", request_schema.finish())
+    let required: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    required.push(jv_str("request"))
+    let params = std.json.object()
+    params.push("type", jv_str("OBJECT"))
+    params.push("properties", properties.finish())
+    params.push("required", jv_list(move required))
+    let decl = std.json.object()
+    decl.push("name", jv_str("operate_workspace"))
+    decl.push("description", jv_str("Operate the VaultBase workspace. Use this for any request to create, edit, write, link, open, or organize notes, bases, tables, rows, columns, records, or graph connections. Do not use it for ordinary conversation."))
+    decl.push("behavior", jv_str("BLOCKING"))
+    decl.push("parameters", params.finish())
+    let decls: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    decls.push(decl.finish())
+    let tool = std.json.object()
+    tool.push("functionDeclarations", jv_list(move decls))
+    let tools: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    tools.push(tool.finish())
+    let modalities: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    modalities.push(jv_str("AUDIO"))
+    let generation = std.json.object()
+    generation.push("responseModalities", jv_list(move modalities))
+    let instruction_part = std.json.object()
+    instruction_part.push("text", jv_str("You are VaultBase Voice, a friendly natural spoken assistant inside a native Linux notes and tables app. Keep spoken replies concise and conversational. Use operate_workspace whenever the user asks for a workspace change. After the tool result, confirm naturally in speech. Current workspace summary:\n${context}"))
+    let parts: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    parts.push(instruction_part.finish())
+    let instruction = std.json.object()
+    instruction.push("parts", jv_list(move parts))
+    let setup = std.json.object()
+    setup.push("model", jv_str("models/gemini-4-live"))
+    setup.push("generationConfig", generation.finish())
+    setup.push("systemInstruction", instruction.finish())
+    setup.push("outputAudioTranscription", std.json.object().finish())
+    setup.push("inputAudioTranscription", std.json.object().finish())
+    setup.push("tools", jv_list(move tools))
+    let root = std.json.object()
+    root.push("setup", setup.finish())
+    std.json.encode<std.json.Value>(root.finish())
+}
+
+priv fn gemini_text_frame(text: str) -> str {
+    let realtime = std.json.object()
+    realtime.push("text", jv_str(text))
+    let root = std.json.object()
+    root.push("realtimeInput", realtime.finish())
+    std.json.encode<std.json.Value>(root.finish())
+}
+
+priv fn gemini_audio_frame(bytes: [u8]) -> str {
+    let blob = std.json.object()
+    blob.push("mimeType", jv_str("audio/pcm;rate=16000"))
+    blob.push("data", jv_str(std.enc.base64_str(bytes, std.enc.Base64.Standard)))
+    let realtime = std.json.object()
+    realtime.push("audio", blob.finish())
+    let root = std.json.object()
+    root.push("realtimeInput", realtime.finish())
+    std.json.encode<std.json.Value>(root.finish())
+}
+
+priv fn gemini_audio_end_frame() -> str {
+    let realtime = std.json.object()
+    realtime.push("audioStreamEnd", jv_bool(true))
+    let root = std.json.object()
+    root.push("realtimeInput", realtime.finish())
+    std.json.encode<std.json.Value>(root.finish())
+}
+
+priv fn gemini_tool_response_frame(id: str, name: str, result: str) -> str {
+    let response = std.json.object()
+    response.push("status", jv_str("ok"))
+    response.push("retryable", jv_bool(false))
+    response.push("message", jv_str(result))
+    let function_response = std.json.object()
+    function_response.push("id", jv_str(id))
+    function_response.push("name", jv_str(name))
+    function_response.push("response", response.finish())
+    let responses: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    responses.push(function_response.finish())
+    let tool_response = std.json.object()
+    tool_response.push("functionResponses", jv_list(move responses))
+    let root = std.json.object()
+    root.push("toolResponse", tool_response.finish())
+    std.json.encode<std.json.Value>(root.finish())
+}
+
+priv fn run_command_quiet(cmd: std.sys.Command) -> bool needs { std.sys.Process } {
+    try {
+        let _ = std.sys.Process.run(cmd)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+        std.sys.Nonzero { .. } => false,
+    }
+}
+
+priv fn bytes_have_signal(bytes: std.bytes.Bytes) -> bool {
+    for b in bytes.view_of() {
+        if b != 0u8 { return true }
+    }
+    false
+}
+
+priv fn record_voice_file(path: str) -> std.bytes.Bytes needs { std.sys.Process, std.sys.Fs } {
+    let cmd = std.sys.command("timeout")
+    std.sys.arg(mut cmd, "5s")
+    std.sys.arg(mut cmd, "parec")
+    std.sys.arg(mut cmd, "--raw")
+    std.sys.arg(mut cmd, "--rate=16000")
+    std.sys.arg(mut cmd, "--channels=1")
+    std.sys.arg(mut cmd, "--format=s16le")
+    cmd.stdout = std.sys.Stream.File { path: path.clone() }
+    cmd.stderr = std.sys.Stream.Null
+    let _ = run_command_quiet(cmd)
+    std.sys.Fs.read_regular_bounded(path, 1_200_000u64) ?? std.bytes.Bytes.new()
+}
+
+priv fn play_pcm_file(path: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("paplay")
+    std.sys.arg(mut cmd, "--raw")
+    std.sys.arg(mut cmd, "--rate=24000")
+    std.sys.arg(mut cmd, "--channels=1")
+    std.sys.arg(mut cmd, "--format=s16le")
+    std.sys.arg(mut cmd, path)
+    cmd.stdout = std.sys.Stream.Null
+    cmd.stderr = std.sys.Stream.Null
+    run_command_quiet(cmd)
+}
+
+priv fn send_ws_text(mut conn: http.WsConn, text: str) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let deadline = http.read_deadline(std.sys.Clock.now(), 8000u64)
+    try {
+        conn.send_text(text, deadline)?
+        true
+    } catch {
+        http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => false,
+    }
+}
+
+priv fn append_decoded_audio(mut out: Vec<u8>, encoded: str) -> bool {
+    if encoded.is_empty() { return false }
+    try {
+        let decoded = std.enc.base64_decode_vec(encoded, std.enc.Base64.Standard)?
+        out.append_move(move decoded)
+        true
+    } catch {
+        std.Malformed { .. } => false,
+    }
+}
+
+priv fn collect_gemini_audio(v: std.json.Value, mut out: Vec<u8>) {
+    if json_get(v, "serverContent") is .Some(server) {
+        if json_get(server, "modelTurn") is .Some(turn) {
+            if json_get(turn, "parts") is .Some(parts_value) {
+                for part in json_list_items(parts_value) {
+                    if json_get(part, "inlineData") is .Some(inline) {
+                        let _ = append_decoded_audio(mut out, json_field_string(inline, "data"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn gemini_turn_complete(v: std.json.Value) -> bool {
+    if json_get(v, "serverContent") is .Some(server) { json_has_field(server, "turnComplete") } else { false }
+}
+
+priv fn gemini_output_text(v: std.json.Value) -> str {
+    if json_get(v, "serverContent") is .Some(server) {
+        if json_get(server, "outputTranscription") is .Some(transcription) {
+            return json_field_string(transcription, "text")
+        }
+    }
+    ""
+}
+
+priv fn gemini_tool_request(v: std.json.Value) -> Option<(str, str, str)> {
+    if json_get(v, "toolCall") is .Some(tool_call) {
+        if json_get(tool_call, "functionCalls") is .Some(calls_value) {
+            let calls = json_list_items(calls_value)
+            if calls.len() > 0u64 {
+                let call = calls[0]
+                let id = json_field_string(call, "id")
+                let name = json_field_string(call, "name")
+                let request = if json_get(call, "args") is .Some(args) { json_field_string(args, "request") } else { "" }
+                return .Some((id, name, request))
+            }
+        }
+    }
+    .None
+}
+
+priv fn ws_binary_text(bytes: Vec<u8>) -> str {
+    std.text.from_utf8_lossy(bytes.view_linear())
+}
+
+priv fn decode_json_value(text: str) -> Option<std.json.Value> {
+    try {
+        .Some(std.json.decode<std.json.Value>(text)?)
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+}
+
+priv fn wait_gemini_setup(mut conn: http.WsConn) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    for _i in 0..12u64 {
+        let deadline = http.read_deadline(std.sys.Clock.now(), 8000u64)
+        let maybe_event = try { conn.next_event(deadline)? } catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => return false }
+        if maybe_event is .Some(event) {
+            match event {
+                http.WsEvent.Message(http.WsMessage.Text(text)) => if text.contains("setupComplete") { return true }
+                http.WsEvent.Message(http.WsMessage.Binary(bytes)) => if ws_binary_text(bytes).contains("setupComplete") { return true }
+                http.WsEvent.Closed { .. } => return false,
+                _ => (),
+            }
+        } else {
+            return false
+        }
+    }
+    false
+}
+
+priv fn gemini_round(mut s: State, typed: str, use_audio: bool) -> str needs { std.sys.Fs, std.sys.Process, http.Client, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    let key = if s.gemini_key_input.trim().is_empty() { std.sys.Env.var("GEMINI_API_KEY") ?? "" } else { s.gemini_key_input.trim() }
+    if key.is_empty() { return "Enter a Gemini API key in Assistant settings, or set GEMINI_API_KEY." }
+    let input_path = "/tmp/vaultbase-input.raw"
+    let input = if use_audio { record_voice_file(input_path) } else { std.bytes.Bytes.new() }
+    if use_audio && (input.is_empty() || !bytes_have_signal(input)) { return "No microphone voice was captured. Check the PulseAudio/PipeWire input source, or use the typed Gemini turn." }
+    if !use_audio && typed.trim().is_empty() { return "Type a message for Gemini first." }
+    let url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${key}"
+    let conn = try {
+        http.WsConn.connect(url, [], .None, http.WsDialConfig {})?
+    } catch {
+        http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => return "Could not open the Gemini Live WebSocket.",
+    }
+    if !send_ws_text(mut conn, gemini_setup_text(workspace_context(s.data))) {
+        http.WsConn.close(move conn, http.WsClose.normal(), 500u64)
+        return "Gemini Live rejected the session setup."
+    }
+    if !wait_gemini_setup(mut conn) {
+        http.WsConn.close(move conn, http.WsClose.normal(), 500u64)
+        return "Gemini Live did not finish session setup."
+    }
+    if use_audio {
+        let pos: u64 = 0u64
+        while pos < input.len() {
+            let end = std.num.min(pos + 3200u64, input.len())
+            if !send_ws_text(mut conn, gemini_audio_frame(input.view_range(pos, end))) { break }
+            pos = end
+        }
+        let _ = send_ws_text(mut conn, gemini_audio_end_frame())
+    } else {
+        let _ = send_ws_text(mut conn, gemini_text_frame(typed))
+    }
+    let out_audio: Vec<u8> = []
+    let transcript: str = ""
+    let actions: Vec<str> = []
+    let done = false
+    for _round in 0..180u64 {
+        if done { break }
+        let deadline = http.read_deadline(std.sys.Clock.now(), 15000u64)
+        let maybe_event = try { conn.next_event(deadline)? } catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => .None }
+        if maybe_event is .Some(event) {
+            match event {
+                http.WsEvent.Message(http.WsMessage.Text(text)) => {
+                    if decode_json_value(text) is .Some(v) {
+                        collect_gemini_audio(v, mut out_audio)
+                        let spoken = gemini_output_text(v)
+                        if !spoken.is_empty() { transcript.push(spoken) }
+                        if gemini_tool_request(v) is .Some((id, name, request)) {
+                            let action_result = execute_solar_command(mut s, request)
+                            actions.push(action_result.clone())
+                            let _ = send_ws_text(mut conn, gemini_tool_response_frame(id, name, action_result))
+                        }
+                        if gemini_turn_complete(v) { done = true }
+                    }
+                }
+                http.WsEvent.Message(http.WsMessage.Binary(bytes)) => {
+                    if decode_json_value(ws_binary_text(bytes)) is .Some(v) {
+                        collect_gemini_audio(v, mut out_audio)
+                        let spoken = gemini_output_text(v)
+                        if !spoken.is_empty() { transcript.push(spoken) }
+                        if gemini_tool_request(v) is .Some((id, name, request)) {
+                            let action_result = execute_solar_command(mut s, request)
+                            actions.push(action_result.clone())
+                            let _ = send_ws_text(mut conn, gemini_tool_response_frame(id, name, action_result))
+                        }
+                        if gemini_turn_complete(v) { done = true }
+                    }
+                }
+                http.WsEvent.Closed { .. } => done = true,
+                _ => (),
+            }
+        } else {
+            done = true
+        }
+    }
+    http.WsConn.close(move conn, http.WsClose.normal(), 500u64)
+    let playback = ""
+    if out_audio.len() > 0u64 {
+        let output_path = "/tmp/vaultbase-output.raw"
+        let bytes = std.bytes.Bytes.from_vec(out_audio.clone())
+        if (try { std.sys.Fs.write_atomic(output_path, bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }) {
+            playback = if play_pcm_file(output_path) { " Gemini spoke the reply aloud." } else { " Gemini produced audio, but playback failed." }
+        }
+    }
+    let action_text = if actions.len() == 0u64 { "" } else { " Workspace: ${actions[0]}" }
+    if transcript.is_empty() { "Gemini finished without a transcription.${action_text}${playback}" }
+    else { "Gemini: ${transcript}${action_text}${playback}" }
+}
+
+priv fn nav_button(mut v: ui.View<Msg>, key: str, label: str, view: u64, active: u64) {
+    let text = if view == active { "● ${label}" } else { label }
+    v.button(key, text, .SetView { view })
+}
+
+priv fn draw_sidebar(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let side = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(t.border) })
+    v.col("sidebar", ui.Box { w: .Fixed(205.0), h: .Fill, gap: 10.0, style: side }) { mut v =>
+        v.text("brand", "VaultBase", v.style(ui.Style { font: ui.Font.sized(22.0, ui.FACE_SEMIBOLD), color: .Some(t.text) }))
+        v.text("tag", "notes × tables × graph", v.style(ui.Style { color: .Some(t.muted) }))
+        nav_button(mut v, "nav-notes", "Notes", VIEW_NOTES, s.view)
+        nav_button(mut v, "nav-tables", "Tables", VIEW_TABLES, s.view)
+        nav_button(mut v, "nav-graph", "Graph", VIEW_GRAPH, s.view)
+        nav_button(mut v, "nav-ai", "Assistant", VIEW_ASSISTANT, s.view)
+        v.space()
+        v.text("status", s.status, v.style(ui.Style { color: .Some(t.subtle) }))
+        v.button("save", "Save now", .Save)
+        v.button("quit", "Quit", .Quit)
+    }
+}
+
+priv fn draw_notes_list(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(t.border) })
+    v.col("notes-list", ui.Box { w: .Fixed(235.0), h: .Fill, gap: 8.0, style: card }) { mut v =>
+        v.text("list-title", "Notes", v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }))
+        v.scroll("notes-scroll", ui.Box { h: .Fill }) { mut v =>
+            for i in 0..s.data.notes.len() {
+                let prefix = if i == s.selected_note { "● " } else { "" }
+                v.button("note-${i}", "${prefix}${s.data.notes[i].title}", .SelectNote { index: i })
+            }
+        }
+    }
+}
+
+priv fn draw_note_editor(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(t.border) })
+    v.col("note-editor", ui.Box { h: .Fill, gap: 10.0, style: card }) { mut v =>
+        if s.data.notes.len() == 0u64 {
+            v.text("empty", "Create a note to start writing.", ui.StyleId.none())
+        } else {
+            let note = s.data.notes[s.selected_note]
+            v.row("note-tools", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                v.field("note-title", "Title", note.title, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move value| .EditNoteTitle { value: move value })
+                v.button("delete-note", "Delete", .DeleteNote)
+            }
+            v.scroll("lines-scroll", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
+                for line in 0..note.lines.len() {
+                    v.row("line-${line}", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                        v.text("ln", "${line + 1u64}", v.style(ui.Style { color: .Some(t.subtle) }))
+                        v.field("line-edit", "Line", note.lines[line], ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move value| .EditNoteLine { line, value: move value })
+                        v.button("line-del", "×", .RemoveNoteLine { line })
+                    }
+                }
+            }
+            v.button("add-line", "Add line", .AddNoteLine)
+            let links = extract_links(join_lines(note.lines))
+            v.text("links", "Links: ${links.len()}", v.style(ui.Style { color: .Some(t.muted) }))
+        }
+    }
+}
+
+priv fn draw_notes(s: State, mut v: ui.View<Msg>) {
+    v.col("notes-view", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+        v.row("new-note", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.field("new-note-title", "New note title", s.new_note_title, ui.FieldSpec { w: .Fixed(280.0), h: .Fixed(34.0) }, |move value| .NewNoteTitle { value: move value })
+            v.button("add-note", "Create note", .AddNote)
+        }
+        v.row("notes-body", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+            draw_notes_list(s, mut v)
+            draw_note_editor(s, mut v)
+        }
+    }
+}
+
+priv fn draw_base_list(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(t.border) })
+    v.col("bases", ui.Box { w: .Fixed(180.0), h: .Fill, gap: 8.0, style: card }) { mut v =>
+        v.text("base-head", "Bases", v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }))
+        for i in 0..s.data.bases.len() {
+            let prefix = if i == s.selected_base { "● " } else { "" }
+            v.button("base-${i}", "${prefix}${s.data.bases[i].name}", .SelectBase { index: i })
+        }
+        v.button("delete-base", "Delete base", .DeleteBase)
+    }
+}
+
+priv fn draw_table_list(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(t.border) })
+    v.col("tables", ui.Box { w: .Fixed(205.0), h: .Fill, gap: 8.0, style: card }) { mut v =>
+        v.text("table-head", "Tables", v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }))
+        if s.data.bases.len() > 0u64 {
+            let base = s.data.bases[s.selected_base]
+            for i in 0..base.tables.len() {
+                let prefix = if i == s.selected_table { "● " } else { "" }
+                v.button("table-${i}", "${prefix}${base.tables[i].name}", .SelectTable { index: i })
+            }
+        }
+        v.button("delete-table", "Delete table", .DeleteTable)
+    }
+}
+
+priv fn draw_table_grid(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(t.border) })
+    v.col("table-grid", ui.Box { h: .Fill, gap: 10.0, style: card }) { mut v =>
+        if s.data.bases.len() == 0u64 || s.data.bases[s.selected_base].tables.len() == 0u64 {
+            v.text("no-table", "Create a base and a table to start.", ui.StyleId.none())
+        } else {
+            let table = s.data.bases[s.selected_base].tables[s.selected_table]
+            v.row("table-meta", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                v.field("table-name", "Table", table.name, ui.FieldSpec { w: .Fixed(190.0), h: .Fixed(32.0) }, |move value| .EditTableName { value: move value })
+                v.field("table-note", "Linked note", table.note_link, ui.FieldSpec { w: .Fixed(190.0), h: .Fixed(32.0) }, |move value| .EditTableNoteLink { value: move value })
+                v.button("add-row", "Add row", .AddRow)
+            }
+            v.row("column-tools", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                v.field("column-name", "New column", s.new_column_name, ui.FieldSpec { w: .Fixed(190.0), h: .Fixed(32.0) }, |move value| .NewColumnName { value: move value })
+                v.button("add-column", "Add column", .AddColumn)
+            }
+            let tracks: Vec<ui.GridTrack> = []
+            for _c in 0..table.columns.len() { tracks.push(ui.GridTrack.Fixed { pt: 170.0 }) }
+            tracks.push(ui.GridTrack.Fixed { pt: 48.0 })
+            v.scroll("grid-scroll", ui.Box { h: .Fill }) { mut v =>
+                v.grid("grid", ui.Box { gap: 5.0 }, tracks.view_of()) { mut v =>
+                    for col in 0..table.columns.len() {
+                        v.text("head-${col}", table.columns[col], v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(t.muted) }))
+                    }
+                    v.text("row-actions", "", ui.StyleId.none())
+                    for row in 0..table.rows.len() {
+                        for col in 0..table.columns.len() {
+                            let value = if col < table.rows[row].cells.len() { table.rows[row].cells[col] } else { "" }
+                            v.field("cell-${row}-${col}", table.columns[col], value, ui.FieldSpec { w: .Fixed(164.0), h: .Fixed(30.0) }, |move value| .EditCell { row, column: col, value: move value })
+                        }
+                        v.button("row-del-${row}", "×", .RemoveRow { row })
+                    }
+                }
+            }
+            v.text("hint", "Use [[Note Title]] in cells or Linked note to connect records.", v.style(ui.Style { color: .Some(t.subtle) }))
+        }
+    }
+}
+
+priv fn draw_tables(s: State, mut v: ui.View<Msg>) {
+    v.col("tables-view", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+        v.row("create-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.field("new-base", "New base", s.new_base_name, ui.FieldSpec { w: .Fixed(170.0), h: .Fixed(32.0) }, |move value| .NewBaseName { value: move value })
+            v.button("add-base", "Create base", .AddBase)
+            v.field("new-table", "New table", s.new_table_name, ui.FieldSpec { w: .Fixed(170.0), h: .Fixed(32.0) }, |move value| .NewTableName { value: move value })
+            v.button("add-table", "Create table", .AddTable)
+        }
+        v.row("tables-body", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+            draw_base_list(s, mut v)
+            draw_table_list(s, mut v)
+            draw_table_grid(s, mut v)
+        }
+    }
+}
+
+priv fn draw_graph(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(t.border) })
+    v.col("graph-view", ui.Box { h: .Fill, gap: 10.0, style: card }) { mut v =>
+        v.text("graph-title", "Knowledge graph", v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
+        let graph_w = std.num.max(760.0f32, v.width() - 285.0f32)
+        let graph_h = std.num.max(420.0f32, v.height() - 210.0f32)
+        v.canvas_static("graph-canvas", ui.Size { w: graph_w, h: graph_h }, |mut c| {
+            paint_graph(s.data, mut c, graph_w, graph_h)
+        })
+        v.text("legend-head", "Nodes", v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(t.muted) }))
+        v.row("legend", ui.Box { gap: 14.0 }) { mut v =>
+            for note in s.data.notes {
+                v.text("legend-n-${note.id}", "● ${note.title}", v.style(ui.Style { color: .Some(ui.Color.srgb(76u8, 184u8, 255u8, 1.0)) }))
+            }
+            for base in s.data.bases {
+                for table in base.tables {
+                    v.text("legend-t-${table.id}", "● ${table.name}", v.style(ui.Style { color: .Some(ui.Color.srgb(168u8, 108u8, 250u8, 1.0)) }))
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_assistant(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(t.border) })
+    v.col("assistant-view", ui.Box { h: .Fill, gap: 12.0, style: card }) { mut v =>
+        v.text("assistant-title", "AI workspace operator", v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) }))
+        v.text("assistant-sub", "Gemini Live is the voice personality; Solar Mini is the action planner. Typed commands use the same action layer.", v.style(ui.Style { color: .Some(t.muted) }))
+        v.text("keys-head", "API keys", v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(t.muted) }))
+        v.row("key-fields", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.field("gemini-key", "Gemini API key", s.gemini_key_input, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move value| .GeminiKeyInput { value: move value })
+            v.field("nous-key", "Nous API key", s.nous_key_input, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move value| .NousKeyInput { value: move value })
+            v.button("save-keys", "Save keys", .SaveKeys)
+        }
+        v.text("keys-note", "Keys are stored locally in ~/.vaultbase-config.json with owner-only file permissions; environment variables remain fallbacks.", v.style(ui.Style { color: .Some(t.subtle) }))
+        v.row("ask-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.field("assistant-input", "Command", s.assistant_input, ui.FieldSpec { w: .Fill, h: .Fixed(36.0) }, |move value| .AssistantInput { value: move value })
+            v.button("ask", "Run Solar", .AskAssistant)
+            v.button("ask-gemini", "Ask Gemini", .AskGemini)
+            v.button("voice-turn", "Voice turn", .VoiceAssistant)
+        }
+        v.scroll("assistant-log", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
+            for i in 0..s.assistant_log.len() {
+                v.text("log-${i}", s.assistant_log[i], ui.StyleId.none())
+            }
+        }
+    }
+}
+
+priv fn draw_main(s: State, mut v: ui.View<Msg>) {
+    if s.view == VIEW_NOTES { draw_notes(s, mut v) }
+    else if s.view == VIEW_TABLES { draw_tables(s, mut v) }
+    else if s.view == VIEW_GRAPH { draw_graph(s, mut v) }
+    else { draw_assistant(s, mut v) }
+}
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), color: .Some(t.text), pad: ui.Insets.all(0.0) })
+    let content = v.style(ui.Style { bg: .Some(t.bg), color: .Some(t.text), pad: ui.Insets.all(14.0) })
+    v.row("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        draw_sidebar(s, mut v)
+        v.col("content", ui.Box { w: .Fill, h: .Fill, style: content }) { mut v =>
+            draw_main(s, mut v)
+        }
+    }
+}
+
+priv fn update_note_title(mut s: State, move value: str) {
+    if s.data.notes.len() > 0u64 { s.data.notes[s.selected_note].title = move value }
+}
+
+priv fn update_note_line(mut s: State, line: u64, move value: str) {
+    if s.data.notes.len() > 0u64 && line < s.data.notes[s.selected_note].lines.len() {
+        s.data.notes[s.selected_note].lines[line] = move value
+    }
+}
+
+priv fn add_column(mut s: State) {
+    let name = s.new_column_name.trim()
+    if name.is_empty() || s.data.bases.len() == 0u64 { return }
+    if s.data.bases[s.selected_base].tables.len() == 0u64 { return }
+    s.new_column_name = ""
+    s.data.bases[s.selected_base].tables[s.selected_table].columns.push(name.clone())
+    let rows = s.data.bases[s.selected_base].tables[s.selected_table].rows.len()
+    for row in 0..rows { s.data.bases[s.selected_base].tables[s.selected_table].rows[row].cells.push("") }
+}
+
+priv fn add_row(mut s: State) {
+    if s.data.bases.len() == 0u64 || s.data.bases[s.selected_base].tables.len() == 0u64 { return }
+    let cells: Vec<str> = []
+    let cols = s.data.bases[s.selected_base].tables[s.selected_table].columns.len()
+    for _c in 0..cols { cells.push("") }
+    s.data.bases[s.selected_base].tables[s.selected_table].rows.push(TableRow { cells: move cells })
+}
+
+priv fn remove_column(mut s: State, column: u64) {
+    if s.data.bases.len() == 0u64 || s.data.bases[s.selected_base].tables.len() == 0u64 { return }
+    if column >= s.data.bases[s.selected_base].tables[s.selected_table].columns.len() { return }
+    let _ = s.data.bases[s.selected_base].tables[s.selected_table].columns.remove(column) ?? ""
+    let rows = s.data.bases[s.selected_base].tables[s.selected_table].rows.len()
+    for row in 0..rows {
+        if column < s.data.bases[s.selected_base].tables[s.selected_table].rows[row].cells.len() {
+            let _ = s.data.bases[s.selected_base].tables[s.selected_table].rows[row].cells.remove(column) ?? ""
+        }
+    }
+}
+
+priv fn edit_cell(mut s: State, row: u64, column: u64, move value: str) {
+    if s.data.bases.len() == 0u64 || s.data.bases[s.selected_base].tables.len() == 0u64 { return }
+    if row < s.data.bases[s.selected_base].tables[s.selected_table].rows.len() && column < s.data.bases[s.selected_base].tables[s.selected_table].rows[row].cells.len() {
+        s.data.bases[s.selected_base].tables[s.selected_table].rows[row].cells[column] = move value
+    }
+}
+
+priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs, std.sys.Process, std.os.Libc, http.Client, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup } {
+    match move msg {
+        .SetView { view } => s.view = view
+        .SelectNote { index } => s.selected_note = index
+        .SelectBase { index } => { s.selected_base = index; s.selected_table = 0u64 }
+        .SelectTable { index } => s.selected_table = index
+        .NewNoteTitle { value } => s.new_note_title = move value
+        .NewBaseName { value } => s.new_base_name = move value
+        .NewTableName { value } => s.new_table_name = move value
+        .NewColumnName { value } => s.new_column_name = move value
+        .AssistantInput { value } => s.assistant_input = move value
+        .GeminiKeyInput { value } => s.gemini_key_input = move value
+        .NousKeyInput { value } => s.nous_key_input = move value
+        .SaveKeys => {
+            let home = std.sys.Env.var("HOME") ?? "."
+            let config = VaultConfig { gemini_key: s.gemini_key_input.trim(), nous_key: s.nous_key_input.trim() }
+            if save_config(config, config_path(home)) { s.status = "API keys saved" }
+            else { s.status = "Could not save API keys" }
+        }
+        .AddNote => {
+            let title = s.new_note_title.trim()
+            if !title.is_empty() {
+                let id = make_id(mut s, "n")
+                s.data.notes.push(Note { id, title: title.clone(), lines: [""] })
+                s.selected_note = s.data.notes.len() - 1u64
+                s.new_note_title = ""
+                persist(mut s, "Note created")
+            }
+        }
+        .DeleteNote => {
+            if s.data.notes.len() > 0u64 {
+                let _ = s.data.notes.remove(s.selected_note) ?? Note { id: "", title: "", lines: [] }
+                persist(mut s, "Note deleted")
+            }
+        }
+        .EditNoteTitle { value } => { update_note_title(mut s, move value); persist(mut s, "Note saved") }
+        .EditNoteLine { line, value } => { update_note_line(mut s, line, move value); persist(mut s, "Note saved") }
+        .AddNoteLine => {
+            if s.data.notes.len() > 0u64 {
+                s.data.notes[s.selected_note].lines.push("")
+                persist(mut s, "Line added")
+            }
+        }
+        .RemoveNoteLine { line } => {
+            if s.data.notes.len() > 0u64 && line < s.data.notes[s.selected_note].lines.len() && s.data.notes[s.selected_note].lines.len() > 1u64 {
+                let _ = s.data.notes[s.selected_note].lines.remove(line) ?? ""
+                persist(mut s, "Line removed")
+            }
+        }
+        .AddBase => {
+            let name = s.new_base_name.trim()
+            if !name.is_empty() {
+                let id = make_id(mut s, "b")
+                s.data.bases.push(Base { id, name: name.clone(), tables: [] })
+                s.selected_base = s.data.bases.len() - 1u64
+                s.new_base_name = ""
+                persist(mut s, "Base created")
+            }
+        }
+        .DeleteBase => {
+            if s.data.bases.len() > 0u64 {
+                let _ = s.data.bases.remove(s.selected_base) ?? Base { id: "", name: "", tables: [] }
+                persist(mut s, "Base deleted")
+            }
+        }
+        .AddTable => {
+            let name = s.new_table_name.trim()
+            if !name.is_empty() && s.data.bases.len() > 0u64 {
+                let id = make_id(mut s, "t")
+                s.data.bases[s.selected_base].tables.push(BaseTable { id, name: name.clone(), columns: ["Name"], rows: [], note_link: "" })
+                s.selected_table = s.data.bases[s.selected_base].tables.len() - 1u64
+                s.new_table_name = ""
+                persist(mut s, "Table created")
+            }
+        }
+        .DeleteTable => {
+            if s.data.bases.len() > 0u64 && s.data.bases[s.selected_base].tables.len() > 0u64 {
+                let _ = s.data.bases[s.selected_base].tables.remove(s.selected_table) ?? BaseTable { id: "", name: "", columns: [], rows: [], note_link: "" }
+                persist(mut s, "Table deleted")
+            }
+        }
+        .EditTableName { value } => {
+            if s.data.bases.len() > 0u64 && s.data.bases[s.selected_base].tables.len() > 0u64 {
+                s.data.bases[s.selected_base].tables[s.selected_table].name = move value
+                persist(mut s, "Table saved")
+            }
+        }
+        .EditTableNoteLink { value } => {
+            if s.data.bases.len() > 0u64 && s.data.bases[s.selected_base].tables.len() > 0u64 {
+                s.data.bases[s.selected_base].tables[s.selected_table].note_link = move value
+                persist(mut s, "Table link saved")
+            }
+        }
+        .AddColumn => { add_column(mut s); persist(mut s, "Column added") }
+        .RemoveColumn { column } => { remove_column(mut s, column); persist(mut s, "Column removed") }
+        .AddRow => { add_row(mut s); persist(mut s, "Row added") }
+        .RemoveRow { row } => {
+            if s.data.bases.len() > 0u64 && s.data.bases[s.selected_base].tables.len() > 0u64 {
+                if row < s.data.bases[s.selected_base].tables[s.selected_table].rows.len() {
+                    let _ = s.data.bases[s.selected_base].tables[s.selected_table].rows.remove(row) ?? TableRow { cells: [] }
+                }
+                persist(mut s, "Row removed")
+            }
+        }
+        .EditCell { row, column, value } => { edit_cell(mut s, row, column, move value); persist(mut s, "Cell saved") }
+        .AskAssistant => {
+            let command = s.assistant_input.trim()
+            if !command.is_empty() {
+                s.assistant_log.push("You: ${command}")
+                let answer = execute_solar_command(mut s, command)
+                if answer.starts_with("NOUS_API_KEY") {
+                    let local = execute_simple_command(mut s, command)
+                    s.assistant_log.push(move answer)
+                    s.assistant_log.push(move local)
+                } else {
+                    s.assistant_log.push(move answer)
+                }
+                s.assistant_input = ""
+            }
+        }
+        .AskGemini => {
+            let typed = s.assistant_input.trim()
+            if !typed.is_empty() {
+                s.assistant_log.push("You to Gemini: ${typed}")
+                let answer = gemini_round(mut s, typed, false)
+                s.assistant_log.push(move answer)
+                s.assistant_input = ""
+            }
+        }
+        .VoiceAssistant => {
+            s.assistant_log.push("You: [voice turn]")
+            s.status = "Listening for five seconds..."
+            let answer = gemini_round(mut s, "", true)
+            s.assistant_log.push(move answer)
+            s.status = "Voice turn finished"
+        }
+        .Save => persist(mut s, "Workspace saved")
+        .Quit => cmds.quit()
+    }
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, std.os.Libc, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig.default()) } {
+        let home = std.sys.Env.var("HOME") ?? "."
+        let path = "${home}/.vaultbase-workspace.json"
+        let data = load_data(path)
+        let keys = load_config(config_path(home))
+        let state = State { data: move data, path: move path, gemini_key_input: keys.gemini_key.clone(), nous_key_input: keys.nous_key.clone() }
+        ui.run("VaultBase", 1280.0, 800.0, move state, draw, on)
+    }
+}
