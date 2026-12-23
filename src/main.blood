@@ -992,77 +992,289 @@ priv fn gemini_round(mut s: State, typed: str, use_audio: bool) -> str needs { s
     else { "Gemini: ${transcript}${action_text}${playback}" }
 }
 
+priv fn vb_bg() -> ui.Color { ui.Color.from_rgb(0x070b14u32, 1.0) }
+priv fn vb_panel() -> ui.Color { ui.Color.from_rgb(0x101826u32, 0.94) }
+priv fn vb_panel_soft() -> ui.Color { ui.Color.from_rgb(0x151d2cu32, 0.88) }
+priv fn vb_input() -> ui.Color { ui.Color.from_rgb(0x0a111du32, 1.0) }
+priv fn vb_input_hi() -> ui.Color { ui.Color.from_rgb(0x111b2bu32, 1.0) }
+priv fn vb_border() -> ui.Color { ui.Color.from_rgb(0x2a3850u32, 0.82) }
+priv fn vb_border_soft() -> ui.Color { ui.Color.from_rgb(0x223047u32, 0.58) }
+priv fn vb_text() -> ui.Color { ui.Color.from_rgb(0xf4f7fbu32, 1.0) }
+priv fn vb_muted() -> ui.Color { ui.Color.from_rgb(0x9aa8bdu32, 1.0) }
+priv fn vb_subtle() -> ui.Color { ui.Color.from_rgb(0x66758du32, 1.0) }
+priv fn vb_cyan() -> ui.Color { ui.Color.from_rgb(0x38bdf8u32, 1.0) }
+priv fn vb_teal() -> ui.Color { ui.Color.from_rgb(0x2dd4bfu32, 1.0) }
+priv fn vb_violet() -> ui.Color { ui.Color.from_rgb(0x8b5cf6u32, 1.0) }
+priv fn vb_red() -> ui.Color { ui.Color.from_rgb(0xfb7185u32, 1.0) }
+priv fn vb_white() -> ui.Color { ui.Color.from_rgb(0xffffffffu32, 1.0) }
+
+priv fn vb_panel_style<Msg>(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(vb_panel())
+        radius: 18.0
+        pad: ui.Insets.all(16.0)
+        border_w: 1.0
+        border: .Some(vb_border_soft())
+        shadow_blur: 22.0
+        shadow_dy: 10.0
+        shadow_alpha: 0.28
+    })
+}
+
+priv fn vb_inner_style<Msg>(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(vb_panel_soft())
+        radius: 14.0
+        pad: ui.Insets.all(12.0)
+        border_w: 1.0
+        border: .Some(vb_border_soft())
+    })
+}
+
+priv fn vb_field_spec<Msg>(mut v: ui.View<Msg>, w: ui.Sizing, h: f32) -> ui.FieldSpec {
+    let st = v.style(ui.Style {
+        bg: .Some(vb_input())
+        hover_bg: .Some(vb_input_hi())
+        pressed_bg: .Some(vb_input_hi())
+        border_w: 1.0
+        border: .Some(vb_border_soft())
+        hover_border: .Some(vb_cyan())
+        pressed_border: .Some(vb_cyan())
+        color: .Some(vb_text())
+        caret_ink: .Some(vb_cyan())
+        radius: 11.0
+        pad: ui.Insets.xy(11.0, 5.0)
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+    })
+    ui.FieldSpec { w, h: .Fixed(h), style: st }
+}
+
+priv fn vb_primary_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: vb_cyan(), to: vb_violet() })
+        hover_opacity: .Some(0.9)
+        pressed_opacity: .Some(0.78)
+        color: .Some(vb_white())
+        radius: 11.0
+        pad: ui.Insets.xy(14.0, 7.0)
+        shadow_blur: 12.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.24
+        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD)
+    })
+    v.button_box(key, label, .Hug, .Fixed(34.0), st, move msg)
+}
+
+priv fn vb_secondary_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x1b2536u32, 0.92))
+        hover_bg: .Some(ui.Color.from_rgb(0x253249u32, 1.0))
+        pressed_bg: .Some(ui.Color.from_rgb(0x162033u32, 1.0))
+        border_w: 1.0
+        border: .Some(vb_border_soft())
+        hover_border: .Some(vb_cyan())
+        color: .Some(vb_text())
+        radius: 11.0
+        pad: ui.Insets.xy(12.0, 7.0)
+        font: ui.Font.sized(13.0, ui.FACE_MEDIUM)
+    })
+    v.button_box(key, label, .Hug, .Fixed(34.0), st, move msg)
+}
+
+priv fn vb_danger_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x321824u32, 0.92))
+        hover_bg: .Some(ui.Color.from_rgb(0x482032u32, 1.0))
+        pressed_bg: .Some(ui.Color.from_rgb(0x25121du32, 1.0))
+        border_w: 1.0
+        border: .Some(ui.Color.from_rgb(0x6b2b42u32, 0.85))
+        hover_border: .Some(vb_red())
+        color: .Some(ui.Color.from_rgb(0xffb3c1u32, 1.0))
+        radius: 11.0
+        pad: ui.Insets.xy(12.0, 7.0)
+        font: ui.Font.sized(13.0, ui.FACE_MEDIUM)
+    })
+    v.button_box(key, label, .Hug, .Fixed(34.0), st, move msg)
+}
+
+priv fn vb_compact_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x1b2536u32, 0.72))
+        hover_bg: .Some(ui.Color.from_rgb(0x253249u32, 0.95))
+        border_w: 1.0
+        border: .Some(vb_border_soft())
+        color: .Some(vb_muted())
+        hover_color: .Some(vb_text())
+        radius: 9.0
+        pad: ui.Insets.xy(9.0, 4.0)
+        font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+    })
+    v.button_box(key, label, .Hug, .Fixed(27.0), st, move msg)
+}
+
+priv fn vb_select_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(if active { ui.Color.from_rgb(0x17324au32, 1.0) } else { ui.Color.clear() })
+        hover_bg: .Some(if active { ui.Color.from_rgb(0x1c3d58u32, 1.0) } else { ui.Color.from_rgb(0x1a2435u32, 0.76) })
+        pressed_bg: .Some(ui.Color.from_rgb(0x13283bu32, 1.0))
+        border_w: 1.0
+        border: .Some(if active { vb_cyan() } else { ui.Color.clear() })
+        color: .Some(if active { vb_text() } else { vb_muted() })
+        hover_color: .Some(vb_text())
+        radius: 10.0
+        pad: ui.Insets.xy(10.0, 6.0)
+        text_align: .Some(.Left)
+        font: ui.Font.sized(13.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+    })
+    v.button_box(key, label, .Fill, .Fixed(33.0), st, move msg)
+}
+
 priv fn nav_button(mut v: ui.View<Msg>, key: str, label: str, view: u64, active: u64) {
-    let text = if view == active { "● ${label}" } else { label }
-    v.button(key, text, .SetView { view })
+    vb_select_button(mut v, key, label, view == active, .SetView { view })
+}
+
+priv fn vb_title_style<Msg>(mut v: ui.View<Msg>, size: f32) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_SEMIBOLD), color: .Some(vb_text()), text_trim: .Cap })
+}
+
+priv fn vb_muted_style<Msg>(mut v: ui.View<Msg>, size: f32) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(vb_muted()) })
+}
+
+priv fn vb_subtle_style<Msg>(mut v: ui.View<Msg>, size: f32) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(vb_subtle()) })
+}
+
+priv fn vb_section<Msg>(mut v: ui.View<Msg>, key: str, label: str) {
+    v.text(key, label, v.style(ui.Style {
+        font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD)
+        color: .Some(vb_subtle())
+    }))
+}
+
+priv fn draw_page_header(mut v: ui.View<Msg>, title: str, subtitle: str) {
+    v.col("page-header", ui.Box { gap: 3.0 }) { mut v =>
+        v.text("title", title, vb_title_style(mut v, 24.0))
+        v.text("subtitle", subtitle, vb_muted_style(mut v, 13.0))
+    }
 }
 
 priv fn draw_sidebar(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let side = v.style(ui.Style { bg: .Some(t.surface), pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(t.border) })
-    v.col("sidebar", ui.Box { w: .Fixed(205.0), h: .Fill, gap: 10.0, style: side }) { mut v =>
-        v.text("brand", "VaultBase", v.style(ui.Style { font: ui.Font.sized(22.0, ui.FACE_SEMIBOLD), color: .Some(t.text) }))
-        v.text("tag", "notes × tables × graph", v.style(ui.Style { color: .Some(t.muted) }))
-        nav_button(mut v, "nav-notes", "Notes", VIEW_NOTES, s.view)
-        nav_button(mut v, "nav-tables", "Tables", VIEW_TABLES, s.view)
-        nav_button(mut v, "nav-graph", "Graph", VIEW_GRAPH, s.view)
-        nav_button(mut v, "nav-ai", "Assistant", VIEW_ASSISTANT, s.view)
+    let side = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x0b1220u32, 1.0), to: ui.Color.from_rgb(0x070b14u32, 1.0), vertical: true })
+        pad: ui.Insets.all(18.0)
+        border_w: 1.0
+        border: .Some(vb_border_soft())
+    })
+    v.col("sidebar", ui.Box { w: .Fixed(232.0), h: .Fill, gap: 12.0, style: side }) { mut v =>
+        v.row("brand-row", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
+            let logo = v.style(ui.Style {
+                gradient: .Some(ui.Gradient { from: vb_cyan(), to: vb_violet() })
+                radius: 13.0
+                color: .Some(vb_white())
+                font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD)
+                shadow_blur: 16.0
+                shadow_dy: 4.0
+                shadow_alpha: 0.34
+            })
+            v.col("brand-mark", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center, style: logo }) { mut v =>
+                v.text("mark", "V", ui.StyleId.none())
+            }
+            v.col("brand-copy", ui.Box { gap: 1.0 }) { mut v =>
+                v.text("brand", "VaultBase", vb_title_style(mut v, 19.0))
+                v.text("tag", "notes × tables × graph", vb_subtle_style(mut v, 11.0))
+            }
+        }
+        vb_section(mut v, "workspace-label", "WORKSPACE")
+        v.col("nav-list", ui.Box { gap: 5.0 }) { mut v =>
+            nav_button(mut v, "nav-notes", "Notes", VIEW_NOTES, s.view)
+            nav_button(mut v, "nav-tables", "Tables", VIEW_TABLES, s.view)
+            nav_button(mut v, "nav-graph", "Graph", VIEW_GRAPH, s.view)
+            nav_button(mut v, "nav-ai", "Assistant", VIEW_ASSISTANT, s.view)
+        }
         v.space()
-        v.text("status", s.status, v.style(ui.Style { color: .Some(t.subtle) }))
-        v.button("save", "Save now", .Save)
-        v.button("quit", "Quit", .Quit)
+        let stats = v.style(ui.Style {
+            bg: .Some(ui.Color.from_rgb(0x111a2au32, 0.74))
+            radius: 14.0
+            pad: ui.Insets.all(12.0)
+            border_w: 1.0
+            border: .Some(vb_border_soft())
+        })
+        v.col("side-status", ui.Box { gap: 5.0, style: stats }) { mut v =>
+            vb_section(mut v, "status-label", "STATUS")
+            v.text("status", s.status, vb_muted_style(mut v, 12.0))
+            v.text("counts", "${s.data.notes.len()} notes · ${flatten_table_count(s.data)} tables", vb_subtle_style(mut v, 11.0))
+        }
+        vb_secondary_button(mut v, "save", "Save workspace", .Save)
+        vb_compact_button(mut v, "quit", "Quit", .Quit)
     }
 }
 
 priv fn draw_notes_list(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(t.border) })
-    v.col("notes-list", ui.Box { w: .Fixed(235.0), h: .Fill, gap: 8.0, style: card }) { mut v =>
-        v.text("list-title", "Notes", v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }))
-        v.scroll("notes-scroll", ui.Box { h: .Fill }) { mut v =>
+    let card = vb_panel_style(mut v)
+    v.col("notes-list", ui.Box { w: .Fixed(248.0), h: .Fill, gap: 10.0, style: card }) { mut v =>
+        v.row("list-head", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.text("list-title", "Notes", vb_title_style(mut v, 16.0))
+            v.text("count", "${s.data.notes.len()}", vb_subtle_style(mut v, 12.0))
+        }
+        v.scroll("notes-scroll", ui.Box { h: .Fill, gap: 5.0 }) { mut v =>
             for i in 0..s.data.notes.len() {
-                let prefix = if i == s.selected_note { "● " } else { "" }
-                v.button("note-${i}", "${prefix}${s.data.notes[i].title}", .SelectNote { index: i })
+                vb_select_button(mut v, "note-${i}", s.data.notes[i].title, i == s.selected_note, .SelectNote { index: i })
             }
         }
     }
 }
 
 priv fn draw_note_editor(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(t.border) })
-    v.col("note-editor", ui.Box { h: .Fill, gap: 10.0, style: card }) { mut v =>
+    let card = vb_panel_style(mut v)
+    v.col("note-editor", ui.Box { h: .Fill, gap: 12.0, style: card }) { mut v =>
         if s.data.notes.len() == 0u64 {
-            v.text("empty", "Create a note to start writing.", ui.StyleId.none())
+            v.col("empty-note", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
+                v.text("empty-title", "No note selected", vb_title_style(mut v, 17.0))
+                v.text("empty", "Create a note to start writing and linking ideas.", vb_muted_style(mut v, 13.0))
+            }
         } else {
             let note = s.data.notes[s.selected_note]
             v.row("note-tools", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                v.field("note-title", "Title", note.title, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move value| .EditNoteTitle { value: move value })
-                v.button("delete-note", "Delete", .DeleteNote)
+                let spec = vb_field_spec(mut v, .Fill, 38.0)
+                v.field("note-title", "Title", note.title, spec, |move value| .EditNoteTitle { value: move value })
+                vb_danger_button(mut v, "delete-note", "Delete", .DeleteNote)
             }
-            v.scroll("lines-scroll", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
-                for line in 0..note.lines.len() {
-                    v.row("line-${line}", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-                        v.text("ln", "${line + 1u64}", v.style(ui.Style { color: .Some(t.subtle) }))
-                        v.field("line-edit", "Line", note.lines[line], ui.FieldSpec { w: .Fill, h: .Fixed(30.0) }, |move value| .EditNoteLine { line, value: move value })
-                        v.button("line-del", "×", .RemoveNoteLine { line })
+            let lines_panel = vb_inner_style(mut v)
+            v.col("lines-panel", ui.Box { h: .Fill, gap: 8.0, style: lines_panel }) { mut v =>
+                vb_section(mut v, "lines-label", "NOTE LINES")
+                v.scroll("lines-scroll", ui.Box { h: .Fill, gap: 7.0 }) { mut v =>
+                    for line in 0..note.lines.len() {
+                        v.row("line-${line}", ui.Box { align: .Center, gap: 7.0 }) { mut v =>
+                            v.text("ln", "${line + 1u64}", v.style(ui.Style { color: .Some(vb_subtle()), font: ui.Font.sized(11.0, ui.FACE_TABULAR_MONO) }))
+                            let spec = vb_field_spec(mut v, .Fill, 31.0)
+                            v.field("line-edit", "Line", note.lines[line], spec, |move value| .EditNoteLine { line, value: move value })
+                            vb_compact_button(mut v, "line-del", "×", .RemoveNoteLine { line })
+                        }
                     }
                 }
             }
-            v.button("add-line", "Add line", .AddNoteLine)
-            let links = extract_links(join_lines(note.lines))
-            v.text("links", "Links: ${links.len()}", v.style(ui.Style { color: .Some(t.muted) }))
+            v.row("note-actions", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                vb_secondary_button(mut v, "add-line", "Add line", .AddNoteLine)
+                let links = extract_links(join_lines(note.lines))
+                v.text("links", "${links.len()} outgoing links", vb_subtle_style(mut v, 12.0))
+            }
         }
     }
 }
 
 priv fn draw_notes(s: State, mut v: ui.View<Msg>) {
-    v.col("notes-view", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
-        v.row("new-note", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            v.field("new-note-title", "New note title", s.new_note_title, ui.FieldSpec { w: .Fixed(280.0), h: .Fixed(34.0) }, |move value| .NewNoteTitle { value: move value })
-            v.button("add-note", "Create note", .AddNote)
+    v.col("notes-view", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
+        v.row("notes-top", ui.Box { align: .End, justify: .SpaceBetween, gap: 12.0 }) { mut v =>
+            draw_page_header(mut v, "Notes", "Write, connect, and evolve your knowledge base.")
+            let toolbar = vb_inner_style(mut v)
+            v.row("new-note", ui.Box { align: .Center, gap: 8.0, style: toolbar }) { mut v =>
+                let spec = vb_field_spec(mut v, .Fixed(240.0), 34.0)
+                v.field("new-note-title", "New note title", s.new_note_title, spec, |move value| .NewNoteTitle { value: move value })
+                vb_primary_button(mut v, "add-note", "Create note", .AddNote)
+            }
         }
-        v.row("notes-body", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+        v.row("notes-body", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
             draw_notes_list(s, mut v)
             draw_note_editor(s, mut v)
         }
@@ -1070,83 +1282,97 @@ priv fn draw_notes(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_base_list(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(t.border) })
-    v.col("bases", ui.Box { w: .Fixed(180.0), h: .Fill, gap: 8.0, style: card }) { mut v =>
-        v.text("base-head", "Bases", v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }))
-        for i in 0..s.data.bases.len() {
-            let prefix = if i == s.selected_base { "● " } else { "" }
-            v.button("base-${i}", "${prefix}${s.data.bases[i].name}", .SelectBase { index: i })
+    let card = vb_panel_style(mut v)
+    v.col("bases", ui.Box { w: .Fixed(184.0), h: .Fill, gap: 9.0, style: card }) { mut v =>
+        v.text("base-head", "Bases", vb_title_style(mut v, 16.0))
+        v.scroll("base-scroll", ui.Box { h: .Fill, gap: 5.0 }) { mut v =>
+            for i in 0..s.data.bases.len() {
+                vb_select_button(mut v, "base-${i}", s.data.bases[i].name, i == s.selected_base, .SelectBase { index: i })
+            }
         }
-        v.button("delete-base", "Delete base", .DeleteBase)
+        vb_danger_button(mut v, "delete-base", "Delete base", .DeleteBase)
     }
 }
 
 priv fn draw_table_list(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(10.0), border_w: 1.0, border: .Some(t.border) })
-    v.col("tables", ui.Box { w: .Fixed(205.0), h: .Fill, gap: 8.0, style: card }) { mut v =>
-        v.text("table-head", "Tables", v.style(ui.Style { font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }))
-        if s.data.bases.len() > 0u64 {
-            let base = s.data.bases[s.selected_base]
-            for i in 0..base.tables.len() {
-                let prefix = if i == s.selected_table { "● " } else { "" }
-                v.button("table-${i}", "${prefix}${base.tables[i].name}", .SelectTable { index: i })
+    let card = vb_panel_style(mut v)
+    v.col("tables", ui.Box { w: .Fixed(208.0), h: .Fill, gap: 9.0, style: card }) { mut v =>
+        v.text("table-head", "Tables", vb_title_style(mut v, 16.0))
+        v.scroll("table-scroll", ui.Box { h: .Fill, gap: 5.0 }) { mut v =>
+            if s.data.bases.len() > 0u64 {
+                let base = s.data.bases[s.selected_base]
+                for i in 0..base.tables.len() {
+                    vb_select_button(mut v, "table-${i}", base.tables[i].name, i == s.selected_table, .SelectTable { index: i })
+                }
             }
         }
-        v.button("delete-table", "Delete table", .DeleteTable)
+        vb_danger_button(mut v, "delete-table", "Delete table", .DeleteTable)
     }
 }
 
 priv fn draw_table_grid(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(t.border) })
-    v.col("table-grid", ui.Box { h: .Fill, gap: 10.0, style: card }) { mut v =>
+    let card = vb_panel_style(mut v)
+    v.col("table-grid", ui.Box { h: .Fill, gap: 12.0, style: card }) { mut v =>
         if s.data.bases.len() == 0u64 || s.data.bases[s.selected_base].tables.len() == 0u64 {
-            v.text("no-table", "Create a base and a table to start.", ui.StyleId.none())
+            v.col("no-table-wrap", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
+                v.text("no-table-title", "No table yet", vb_title_style(mut v, 17.0))
+                v.text("no-table", "Create a base and a table to start structuring records.", vb_muted_style(mut v, 13.0))
+            }
         } else {
             let table = s.data.bases[s.selected_base].tables[s.selected_table]
-            v.row("table-meta", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                v.field("table-name", "Table", table.name, ui.FieldSpec { w: .Fixed(190.0), h: .Fixed(32.0) }, |move value| .EditTableName { value: move value })
-                v.field("table-note", "Linked note", table.note_link, ui.FieldSpec { w: .Fixed(190.0), h: .Fixed(32.0) }, |move value| .EditTableNoteLink { value: move value })
-                v.button("add-row", "Add row", .AddRow)
-            }
-            v.row("column-tools", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                v.field("column-name", "New column", s.new_column_name, ui.FieldSpec { w: .Fixed(190.0), h: .Fixed(32.0) }, |move value| .NewColumnName { value: move value })
-                v.button("add-column", "Add column", .AddColumn)
+            let meta_panel = vb_inner_style(mut v)
+            v.row("table-meta", ui.Box { align: .Center, gap: 8.0, style: meta_panel }) { mut v =>
+                let spec = vb_field_spec(mut v, .Fixed(190.0), 33.0)
+                v.field("table-name", "Table", table.name, spec, |move value| .EditTableName { value: move value })
+                let spec2 = vb_field_spec(mut v, .Fixed(190.0), 33.0)
+                v.field("table-note", "Linked note", table.note_link, spec2, |move value| .EditTableNoteLink { value: move value })
+                vb_secondary_button(mut v, "add-row", "Add row", .AddRow)
+                let spec3 = vb_field_spec(mut v, .Fixed(170.0), 33.0)
+                v.field("column-name", "New column", s.new_column_name, spec3, |move value| .NewColumnName { value: move value })
+                vb_primary_button(mut v, "add-column", "Add column", .AddColumn)
             }
             let tracks: Vec<ui.GridTrack> = []
             for _c in 0..table.columns.len() { tracks.push(ui.GridTrack.Fixed { pt: 170.0 }) }
             tracks.push(ui.GridTrack.Fixed { pt: 48.0 })
-            v.scroll("grid-scroll", ui.Box { h: .Fill }) { mut v =>
-                v.grid("grid", ui.Box { gap: 5.0 }, tracks.view_of()) { mut v =>
-                    for col in 0..table.columns.len() {
-                        v.text("head-${col}", table.columns[col], v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), color: .Some(t.muted) }))
-                    }
-                    v.text("row-actions", "", ui.StyleId.none())
-                    for row in 0..table.rows.len() {
+            let grid_panel = vb_inner_style(mut v)
+            v.col("grid-panel", ui.Box { h: .Fill, style: grid_panel }) { mut v =>
+                v.scroll("grid-scroll", ui.Box { h: .Fill }) { mut v =>
+                    v.grid("grid", ui.Box { gap: 7.0 }, tracks.view_of()) { mut v =>
                         for col in 0..table.columns.len() {
-                            let value = if col < table.rows[row].cells.len() { table.rows[row].cells[col] } else { "" }
-                            v.field("cell-${row}-${col}", table.columns[col], value, ui.FieldSpec { w: .Fixed(164.0), h: .Fixed(30.0) }, |move value| .EditCell { row, column: col, value: move value })
+                            v.text("head-${col}", table.columns[col], v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), color: .Some(vb_cyan()), pad: ui.Insets.xy(5.0, 3.0) }))
                         }
-                        v.button("row-del-${row}", "×", .RemoveRow { row })
+                        v.text("row-actions", "", ui.StyleId.none())
+                        for row in 0..table.rows.len() {
+                            for col in 0..table.columns.len() {
+                                let value = if col < table.rows[row].cells.len() { table.rows[row].cells[col] } else { "" }
+                                let spec = vb_field_spec(mut v, .Fixed(164.0), 31.0)
+                                v.field("cell-${row}-${col}", table.columns[col], value, spec, |move value| .EditCell { row, column: col, value: move value })
+                            }
+                            vb_compact_button(mut v, "row-del-${row}", "×", .RemoveRow { row })
+                        }
                     }
                 }
             }
-            v.text("hint", "Use [[Note Title]] in cells or Linked note to connect records.", v.style(ui.Style { color: .Some(t.subtle) }))
+            v.text("hint", "Use [[Note Title]] in cells or Linked note to connect records.", vb_subtle_style(mut v, 12.0))
         }
     }
 }
 
 priv fn draw_tables(s: State, mut v: ui.View<Msg>) {
-    v.col("tables-view", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
-        v.row("create-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            v.field("new-base", "New base", s.new_base_name, ui.FieldSpec { w: .Fixed(170.0), h: .Fixed(32.0) }, |move value| .NewBaseName { value: move value })
-            v.button("add-base", "Create base", .AddBase)
-            v.field("new-table", "New table", s.new_table_name, ui.FieldSpec { w: .Fixed(170.0), h: .Fixed(32.0) }, |move value| .NewTableName { value: move value })
-            v.button("add-table", "Create table", .AddTable)
+    v.col("tables-view", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
+        v.row("tables-top", ui.Box { align: .End, justify: .SpaceBetween, gap: 12.0 }) { mut v =>
+            draw_page_header(mut v, "Tables", "Structure lightweight bases and connect records to notes.")
+            let toolbar = vb_inner_style(mut v)
+            v.row("create-row", ui.Box { align: .Center, gap: 8.0, style: toolbar }) { mut v =>
+                let spec = vb_field_spec(mut v, .Fixed(155.0), 33.0)
+                v.field("new-base", "New base", s.new_base_name, spec, |move value| .NewBaseName { value: move value })
+                vb_secondary_button(mut v, "add-base", "Create base", .AddBase)
+                let spec2 = vb_field_spec(mut v, .Fixed(155.0), 33.0)
+                v.field("new-table", "New table", s.new_table_name, spec2, |move value| .NewTableName { value: move value })
+                vb_primary_button(mut v, "add-table", "Create table", .AddTable)
+            }
         }
-        v.row("tables-body", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+        v.row("tables-body", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
             draw_base_list(s, mut v)
             draw_table_list(s, mut v)
             draw_table_grid(s, mut v)
@@ -1155,23 +1381,29 @@ priv fn draw_tables(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_graph(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(12.0), border_w: 1.0, border: .Some(t.border) })
-    v.col("graph-view", ui.Box { h: .Fill, gap: 10.0, style: card }) { mut v =>
-        v.text("graph-title", "Knowledge graph", v.style(ui.Style { font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) }))
-        let graph_w = std.num.max(760.0f32, v.width() - 285.0f32)
-        let graph_h = std.num.max(420.0f32, v.height() - 210.0f32)
-        v.canvas_static("graph-canvas", ui.Size { w: graph_w, h: graph_h }, |mut c| {
-            paint_graph(s.data, mut c, graph_w, graph_h)
-        })
-        v.text("legend-head", "Nodes", v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(t.muted) }))
-        v.row("legend", ui.Box { gap: 14.0 }) { mut v =>
-            for note in s.data.notes {
-                v.text("legend-n-${note.id}", "● ${note.title}", v.style(ui.Style { color: .Some(ui.Color.srgb(76u8, 184u8, 255u8, 1.0)) }))
+    v.col("graph-page", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
+        draw_page_header(mut v, "Graph", "See how notes and records connect across the workspace.")
+        let card = vb_panel_style(mut v)
+        v.col("graph-view", ui.Box { h: .Fill, gap: 12.0, style: card }) { mut v =>
+            v.row("graph-head", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+                v.text("graph-title", "Knowledge graph", vb_title_style(mut v, 17.0))
+                v.text("graph-count", "${graph_node_count(s.data)} nodes", vb_subtle_style(mut v, 12.0))
             }
-            for base in s.data.bases {
-                for table in base.tables {
-                    v.text("legend-t-${table.id}", "● ${table.name}", v.style(ui.Style { color: .Some(ui.Color.srgb(168u8, 108u8, 250u8, 1.0)) }))
+            let graph_w = std.num.max(760.0f32, v.width() - 330.0f32)
+            let graph_h = std.num.max(420.0f32, v.height() - 285.0f32)
+            let canvas_bg = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x08101du32, 1.0)), radius: 16.0, border_w: 1.0, border: .Some(vb_border_soft()) })
+            v.canvas_static_styled("graph-canvas", ui.Size { w: graph_w, h: graph_h }, canvas_bg, |mut c| {
+                paint_graph(s.data, mut c, graph_w, graph_h)
+            })
+            v.row("legend-wrap", ui.Box { align: .Center, gap: 14.0 }) { mut v =>
+                vb_section(mut v, "legend-head", "NODES")
+                for note in s.data.notes {
+                    v.text("legend-n-${note.id}", "● ${note.title}", v.style(ui.Style { color: .Some(vb_cyan()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                }
+                for base in s.data.bases {
+                    for table in base.tables {
+                        v.text("legend-t-${table.id}", "● ${table.name}", v.style(ui.Style { color: .Some(vb_violet()), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                    }
                 }
             }
         }
@@ -1179,27 +1411,55 @@ priv fn draw_graph(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_assistant(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let card = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, pad: ui.Insets.all(14.0), border_w: 1.0, border: .Some(t.border) })
-    v.col("assistant-view", ui.Box { h: .Fill, gap: 12.0, style: card }) { mut v =>
-        v.text("assistant-title", "AI workspace operator", v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) }))
-        v.text("assistant-sub", "Gemini Live is the voice personality; Solar Mini is the action planner. Typed commands use the same action layer.", v.style(ui.Style { color: .Some(t.muted) }))
-        v.text("keys-head", "API keys", v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD), color: .Some(t.muted) }))
-        v.row("key-fields", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            v.field("gemini-key", "Gemini API key", s.gemini_key_input, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move value| .GeminiKeyInput { value: move value })
-            v.field("nous-key", "Nous API key", s.nous_key_input, ui.FieldSpec { w: .Fill, h: .Fixed(34.0) }, |move value| .NousKeyInput { value: move value })
-            v.button("save-keys", "Save keys", .SaveKeys)
-        }
-        v.text("keys-note", "Keys are stored locally in ~/.vaultbase-config.json with owner-only file permissions; environment variables remain fallbacks.", v.style(ui.Style { color: .Some(t.subtle) }))
-        v.row("ask-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            v.field("assistant-input", "Command", s.assistant_input, ui.FieldSpec { w: .Fill, h: .Fixed(36.0) }, |move value| .AssistantInput { value: move value })
-            v.button("ask", "Run Solar", .AskAssistant)
-            v.button("ask-gemini", "Ask Gemini", .AskGemini)
-            v.button("voice-turn", "Voice turn", .VoiceAssistant)
-        }
-        v.scroll("assistant-log", ui.Box { h: .Fill, gap: 6.0 }) { mut v =>
-            for i in 0..s.assistant_log.len() {
-                v.text("log-${i}", s.assistant_log[i], ui.StyleId.none())
+    v.col("assistant-page", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
+        draw_page_header(mut v, "Assistant", "Speak naturally; let the workspace operator handle the details.")
+        let card = vb_panel_style(mut v)
+        v.col("assistant-view", ui.Box { h: .Fill, gap: 14.0, style: card }) { mut v =>
+            v.row("assistant-hero", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+                let orb = v.style(ui.Style {
+                    gradient: .Some(ui.Gradient { from: vb_teal(), to: vb_violet() })
+                    radius: 20.0
+                    shadow_blur: 18.0
+                    shadow_alpha: 0.34
+                    shadow_dy: 5.0
+                })
+                v.rect("ai-orb", ui.Box { w: .Fixed(42.0), h: .Fixed(42.0), style: orb })
+                v.col("hero-copy", ui.Box { gap: 2.0 }) { mut v =>
+                    v.text("assistant-title", "AI workspace operator", vb_title_style(mut v, 19.0))
+                    v.text("assistant-sub", "Gemini Live is the voice personality; Solar Mini is the action planner.", vb_muted_style(mut v, 13.0))
+                }
+            }
+            let keys_panel = vb_inner_style(mut v)
+            v.col("keys-panel", ui.Box { gap: 9.0, style: keys_panel }) { mut v =>
+                vb_section(mut v, "keys-head", "API KEYS")
+                v.row("key-fields", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    let spec = vb_field_spec(mut v, .Fill, 36.0)
+                    v.field("gemini-key", "Gemini API key", s.gemini_key_input, spec, |move value| .GeminiKeyInput { value: move value })
+                    let spec2 = vb_field_spec(mut v, .Fill, 36.0)
+                    v.field("nous-key", "Nous API key", s.nous_key_input, spec2, |move value| .NousKeyInput { value: move value })
+                    vb_primary_button(mut v, "save-keys", "Save keys", .SaveKeys)
+                }
+                v.text("keys-note", "Keys are stored locally in ~/.vaultbase-config.json with owner-only file permissions; environment variables remain fallbacks.", vb_subtle_style(mut v, 11.5))
+            }
+            let command_panel = vb_inner_style(mut v)
+            v.col("command-panel", ui.Box { gap: 9.0, style: command_panel }) { mut v =>
+                vb_section(mut v, "command-head", "COMMAND")
+                v.row("ask-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    let spec = vb_field_spec(mut v, .Fill, 38.0)
+                    v.field("assistant-input", "Ask or command the workspace", s.assistant_input, spec, |move value| .AssistantInput { value: move value })
+                    vb_secondary_button(mut v, "ask", "Run Solar", .AskAssistant)
+                    vb_secondary_button(mut v, "ask-gemini", "Ask Gemini", .AskGemini)
+                    vb_primary_button(mut v, "voice-turn", "Voice turn", .VoiceAssistant)
+                }
+            }
+            let log_panel = vb_inner_style(mut v)
+            v.col("log-wrap", ui.Box { h: .Fill, gap: 8.0, style: log_panel }) { mut v =>
+                vb_section(mut v, "log-head", "ACTIVITY")
+                v.scroll("assistant-log", ui.Box { h: .Fill, gap: 7.0 }) { mut v =>
+                    for i in 0..s.assistant_log.len() {
+                        v.text("log-${i}", s.assistant_log[i], vb_muted_style(mut v, 12.5))
+                    }
+                }
             }
         }
     }
@@ -1213,9 +1473,12 @@ priv fn draw_main(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn draw(s: State, mut v: ui.View<Msg>) {
-    let t = ui.Theme.dark()
-    let root = v.style(ui.Style { bg: .Some(t.bg), color: .Some(t.text), pad: ui.Insets.all(0.0) })
-    let content = v.style(ui.Style { bg: .Some(t.bg), color: .Some(t.text), pad: ui.Insets.all(14.0) })
+    let root = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x08101du32, 1.0), to: vb_bg(), vertical: true })
+        color: .Some(vb_text())
+        pad: ui.Insets.all(0.0)
+    })
+    let content = v.style(ui.Style { color: .Some(vb_text()), pad: ui.Insets.all(20.0) })
     v.row("root", ui.Box { h: .Fill, style: root }) { mut v =>
         draw_sidebar(s, mut v)
         v.col("content", ui.Box { w: .Fill, h: .Fill, style: content }) { mut v =>
